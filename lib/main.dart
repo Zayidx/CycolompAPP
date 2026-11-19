@@ -1,122 +1,259 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:provider/provider.dart';
+import 'models/ride.dart';
+import 'providers/cyclo.dart';
+import 'screens/cockpit.dart';
+import 'screens/dialogs.dart';
+import 'screens/heart_rate.dart';
+import 'screens/library.dart';
+import 'screens/map.dart';
+import 'widgets/outdoor.dart';
 
 void main() {
-  runApp(const MyApp());
+  WidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => Cyclo()..init(),
+      child: const CycloPro(),
+    ),
+  );
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
-  // This widget is the root of your application.
+class CycloPro extends StatelessWidget {
+  const CycloPro({super.key});
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Flutter Demo',
-      theme: ThemeData(
-        // This is the theme of your application.
-        //
-        // TRY THIS: Try running your application with "flutter run". You'll see
-        // the application has a purple toolbar. Then, without quitting the app,
-        // try changing the seedColor in the colorScheme below to Colors.green
-        // and then invoke "hot reload" (save your changes or press the "hot
-        // reload" button in a Flutter-supported IDE, or press "r" if you used
-        // the command line to start the app).
-        //
-        // Notice that the counter didn't reset back to zero; the application
-        // state is not lost during the reload. To reset the state, use hot
-        // restart instead.
-        //
-        // This works for code too, not just values: Most code changes can be
-        // tested with just a hot reload.
-        colorScheme: .fromSeed(seedColor: Colors.deepPurple),
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'CYCLO PRO',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: background,
+      colorScheme: const ColorScheme.dark(
+        primary: cyan,
+        onPrimary: background,
+        surface: panel,
+        error: red,
+        onSurface: Colors.white,
+        outline: outline,
       ),
-      home: const MyHomePage(title: 'Flutter Demo Home Page'),
-    );
-  }
-}
-
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key, required this.title});
-
-  // This widget is the home page of your application. It is stateful, meaning
-  // that it has a State object (defined below) that contains fields that affect
-  // how it looks.
-
-  // This class is the configuration for the state. It holds the values (in this
-  // case the title) provided by the parent (in this case the App widget) and
-  // used by the build method of the State. Fields in a Widget subclass are
-  // always marked "final".
-
-  final String title;
-
-  @override
-  State<MyHomePage> createState() => _MyHomePageState();
-}
-
-class _MyHomePageState extends State<MyHomePage> {
-  int _counter = 0;
-
-  void _incrementCounter() {
-    setState(() {
-      // This call to setState tells the Flutter framework that something has
-      // changed in this State, which causes it to rerun the build method below
-      // so that the display can reflect the updated values. If we changed
-      // _counter without calling setState(), then the build method would not be
-      // called again, and so nothing would appear to happen.
-      _counter++;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // This method is rerun every time setState is called, for instance as done
-    // by the _incrementCounter method above.
-    //
-    // The Flutter framework has been optimized to make rerunning build methods
-    // fast, so that you can just rebuild anything that needs updating rather
-    // than having to individually change instances of widgets.
-    return Scaffold(
-      appBar: AppBar(
-        // TRY THIS: Try changing the color here to a specific color (to
-        // Colors.amber, perhaps?) and trigger a hot reload to see the AppBar
-        // change color while the other colors stay the same.
-        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
-        // Here we take the value from the MyHomePage object that was created by
-        // the App.build method, and use it to set our appbar title.
-        title: Text(widget.title),
+      navigationBarTheme: const NavigationBarThemeData(
+        backgroundColor: panel,
+        indicatorColor: outline,
+        height: 64,
       ),
-      body: Center(
-        // Center is a layout widget. It takes a single child and positions it
-        // in the middle of the parent.
-        child: Column(
-          // Column is also a layout widget. It takes a list of children and
-          // arranges them vertically. By default, it sizes itself to fit its
-          // children horizontally, and tries to be as tall as its parent.
-          //
-          // Column has various properties to control how it sizes itself and
-          // how it positions its children. Here we use mainAxisAlignment to
-          // center the children vertically; the main axis here is the vertical
-          // axis because Columns are vertical (the cross axis would be
-          // horizontal).
-          //
-          // TRY THIS: Invoke "debug painting" (choose the "Toggle Debug Paint"
-          // action in the IDE, or press "p" in the console), to see the
-          // wireframe for each widget.
-          mainAxisAlignment: .center,
-          children: [
-            const Text('You have pushed the button this many times:'),
-            Text(
-              '$_counter',
-              style: Theme.of(context).textTheme.headlineMedium,
-            ),
-          ],
+      appBarTheme: const AppBarTheme(
+        backgroundColor: background,
+        foregroundColor: Colors.white,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _incrementCounter,
-        tooltip: 'Increment',
-        child: const Icon(Icons.add),
+    ),
+    home: const _Home(),
+  );
+}
+
+class _Home extends StatefulWidget {
+  const _Home();
+  @override
+  State<_Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<_Home> {
+  int page = 0, lastReminder = 0;
+  static const pages = [Cockpit(), RideMap(), Routes(), HeartRate(), History()];
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<Cyclo>();
+    if (app.hydrationAlert != lastReminder) {
+      lastReminder = app.hydrationAlert;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Row(
+              children: [
+                Icon(LucideIcons.droplet, color: cyan),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text('Hydration reminder · Time to drink water'),
+                ),
+              ],
+            ),
+            duration: Duration(seconds: 12),
+          ),
+        );
+      });
+    }
+    return Scaffold(
+      appBar: AppBar(
+        toolbarHeight: 47,
+        title: Row(
+          children: [
+            const Icon(LucideIcons.bike, color: cyan, size: 23),
+            const SizedBox(width: 8),
+            Text('CYCLO PRO', style: digits(18)),
+          ],
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(41),
+          child: Container(
+            height: 41,
+            padding: const EdgeInsets.symmetric(horizontal: 13),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: outline)),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  LucideIcons.mapPin,
+                  color: app.gpsReady ? green : muted,
+                  size: 17,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  app.gpsReady ? '${app.position!.accuracy.round()}m' : '--m',
+                  style: digits(12),
+                ),
+                const SizedBox(width: 6),
+                if (app.recording)
+                  const _RecordingTag()
+                else
+                  Tag(
+                    app.state == RideState.paused
+                        ? 'PAUSE'
+                        : app.gpsReady
+                        ? 'READY'
+                        : 'GPS',
+                    app.state == RideState.paused
+                        ? amber
+                        : app.gpsReady
+                        ? green
+                        : muted,
+                  ),
+                const Spacer(),
+                const Icon(LucideIcons.droplet, color: cyan, size: 17),
+                const SizedBox(width: 4),
+                Text(clock(app.drinkIn), style: digits(13)),
+                const Spacer(),
+                Tooltip(
+                  message: app.sensor.device == null
+                      ? 'Bluetooth sensor disconnected'
+                      : app.sensorName,
+                  child: Icon(
+                    LucideIcons.bluetooth,
+                    color: app.sensor.device != null ? cyan : muted,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Tooltip(
+                  message: app.strava.linked
+                      ? 'Strava linked'
+                      : 'Strava disconnected',
+                  child: Icon(
+                    LucideIcons.activity,
+                    color: app.strava.linked ? orange : muted,
+                    size: 19,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Settings',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => settingsDialog(context),
+                  icon: const Icon(LucideIcons.settings, size: 19),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: !app.ready
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+                children: [
+                  if (app.startupError != null)
+                    Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text(
+                        errorText(app.startupError!),
+                        style: const TextStyle(color: amber),
+                      ),
+                    ),
+                  Expanded(child: pages[page]),
+                ],
+              ),
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: page,
+        onDestinationSelected: (i) {
+          if (page != i) {
+            app.press();
+            setState(() => page = i);
+          }
+        },
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(LucideIcons.gauge),
+            label: 'Cockpit',
+          ),
+          NavigationDestination(icon: Icon(LucideIcons.map), label: 'Map'),
+          NavigationDestination(
+            icon: Icon(LucideIcons.route),
+            label: 'Routes',
+          ),
+          NavigationDestination(
+            icon: Icon(LucideIcons.heartPulse),
+            label: 'HR Sensor',
+          ),
+          NavigationDestination(
+            icon: Icon(LucideIcons.history),
+            label: 'History',
+          ),
+        ],
       ),
     );
   }
+}
+
+class _RecordingTag extends StatefulWidget {
+  const _RecordingTag();
+  @override
+  State<_RecordingTag> createState() => _RecordingTagState();
+}
+
+class _RecordingTagState extends State<_RecordingTag>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse;
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 750),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: Tween<double>(begin: .43, end: 1).animate(_pulse),
+    child: const Tag('● REC', red),
+  );
 }

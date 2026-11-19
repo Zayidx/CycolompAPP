@@ -110,6 +110,12 @@
       "languageVersion": "3.4"
     },
     {
+      "name": "cupertino_ui",
+      "rootUri": "file:///C:/Users/farid/AppData/Local/Pub/Cache/hosted/pub.dev/cupertino_ui-1.1.7",
+      "packageUri": "lib/",
+      "languageVersion": "3.13"
+    },
+    {
       "name": "dart_earcut",
       "rootUri": "file:///C:/Users/farid/AppData/Local/Pub/Cache/hosted/pub.dev/dart_earcut-1.2.0",
       "packageUri": "lib/",
@@ -177,7 +183,7 @@
     },
     {
       "name": "flutter",
-      "rootUri": "file:///C:/Users/farid/Documents/Flutter/flutter/packages/flutter",
+      "rootUri": "file:///C:/Users/farid/AppData/Local/Android/flutter/packages/flutter",
       "packageUri": "lib/",
       "languageVersion": "3.13"
     },
@@ -222,6 +228,12 @@
       "rootUri": "file:///C:/Users/farid/AppData/Local/Pub/Cache/hosted/pub.dev/flutter_lints-6.0.0",
       "packageUri": "lib/",
       "languageVersion": "3.8"
+    },
+    {
+      "name": "flutter_localizations",
+      "rootUri": "file:///C:/Users/farid/AppData/Local/Android/flutter/packages/flutter_localizations",
+      "packageUri": "lib/",
+      "languageVersion": "3.13"
     },
     {
       "name": "flutter_map",
@@ -273,7 +285,7 @@
     },
     {
       "name": "flutter_test",
-      "rootUri": "file:///C:/Users/farid/Documents/Flutter/flutter/packages/flutter_test",
+      "rootUri": "file:///C:/Users/farid/AppData/Local/Android/flutter/packages/flutter_test",
       "packageUri": "lib/",
       "languageVersion": "3.13"
     },
@@ -297,7 +309,7 @@
     },
     {
       "name": "flutter_web_plugins",
-      "rootUri": "file:///C:/Users/farid/Documents/Flutter/flutter/packages/flutter_web_plugins",
+      "rootUri": "file:///C:/Users/farid/AppData/Local/Android/flutter/packages/flutter_web_plugins",
       "packageUri": "lib/",
       "languageVersion": "3.13"
     },
@@ -446,10 +458,10 @@
       "languageVersion": "3.4"
     },
     {
-      "name": "lucide_icons",
-      "rootUri": "file:///C:/Users/farid/AppData/Local/Pub/Cache/hosted/pub.dev/lucide_icons-0.257.0",
+      "name": "lucide_icons_flutter",
+      "rootUri": "file:///C:/Users/farid/AppData/Local/Pub/Cache/hosted/pub.dev/lucide_icons_flutter-4.0.3",
       "packageUri": "lib/",
-      "languageVersion": "2.12"
+      "languageVersion": "3.0"
     },
     {
       "name": "matcher",
@@ -462,6 +474,12 @@
       "rootUri": "file:///C:/Users/farid/AppData/Local/Pub/Cache/hosted/pub.dev/material_color_utilities-0.13.0",
       "packageUri": "lib/",
       "languageVersion": "3.5"
+    },
+    {
+      "name": "material_ui",
+      "rootUri": "file:///C:/Users/farid/AppData/Local/Pub/Cache/hosted/pub.dev/material_ui-1.11.1",
+      "packageUri": "lib/",
+      "languageVersion": "3.13"
     },
     {
       "name": "meta",
@@ -663,7 +681,7 @@
     },
     {
       "name": "sky_engine",
-      "rootUri": "file:///C:/Users/farid/Documents/Flutter/flutter/bin/cache/pkg/sky_engine",
+      "rootUri": "file:///C:/Users/farid/AppData/Local/Android/flutter/bin/cache/pkg/sky_engine",
       "packageUri": "lib/",
       "languageVersion": "3.13"
     },
@@ -898,7 +916,7 @@
   ],
   "generator": "pub",
   "generatorVersion": "3.14.0",
-  "flutterRoot": "file:///C:/Users/farid/Documents/Flutter/flutter",
+  "flutterRoot": "file:///C:/Users/farid/AppData/Local/Android/flutter",
   "flutterVersion": "3.50.0",
   "pubCache": "file:///C:/Users/farid/AppData/Local/Pub/Cache"
 }
