@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 import '../providers/cyclo.dart';
 import '../widgets/outdoor.dart';
+import '../services/offline_maps.dart';
 
 class RideMap extends StatefulWidget {
   const RideMap({super.key});
@@ -14,7 +15,8 @@ class RideMap extends StatefulWidget {
 
 class _RideMapState extends State<RideMap> {
   final _controller = MapController();
-  bool _satellite = false, _follow = true, _ready = false;
+  bool _follow = true, _ready = false;
+  String? _layer;
   Cyclo? _app;
   LatLng? _last;
   @override
@@ -57,6 +59,10 @@ class _RideMapState extends State<RideMap> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<Cyclo>();
+    final pack = app.offline[app.route?.id];
+    final layer = _layer ?? (pack == null ? 'street' : 'offline');
+    final local = layer == 'offline' ? pack : null;
+    final satellite = layer == 'satellite';
     final fix = _fix(app), route = app.route;
     final segments = <int, List<LatLng>>{};
     for (final point in route?.points ?? const []) {
@@ -85,12 +91,16 @@ class _RideMapState extends State<RideMap> {
             ),
             children: [
               TileLayer(
-                key: ValueKey(_satellite),
+                key: ValueKey((local?.folder.path, satellite)),
+                tileProvider: local == null ? null : LocalMapTiles(),
+                minNativeZoom: local?.minZoom ?? 0,
                 userAgentPackageName: 'id.cyclopro.cyclo_pro',
-                maxNativeZoom: 19,
-                urlTemplate: _satellite
-                    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
-                    : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                maxNativeZoom: local?.maxZoom ?? 19,
+                urlTemplate:
+                    local?.template ??
+                    (satellite
+                        ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
+                        : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
               ),
               if (segments.isNotEmpty)
                 PolylineLayer(
@@ -139,14 +149,22 @@ class _RideMapState extends State<RideMap> {
           top: 12,
           child: Panel(
             padding: const EdgeInsets.all(4),
-            child: SegmentedButton<bool>(
+            child: SegmentedButton<String>(
               showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(value: false, label: Text('STREET')),
-                ButtonSegment(value: true, label: Text('SATELIT')),
+              style: ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: 7),
+                ),
+              ),
+              segments: [
+                const ButtonSegment(value: 'street', label: Text('STREET')),
+                const ButtonSegment(value: 'satellite', label: Text('SATELIT')),
+                if (pack != null)
+                  const ButtonSegment(value: 'offline', label: Text('OFFLINE')),
               ],
-              selected: {_satellite},
-              onSelectionChanged: (v) => setState(() => _satellite = v.first),
+              selected: {pack == null && layer == 'offline' ? 'street' : layer},
+              onSelectionChanged: (v) => setState(() => _layer = v.first),
             ),
           ),
         ),
@@ -219,9 +237,10 @@ class _RideMapState extends State<RideMap> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
               child: Text(
-                _satellite
-                    ? 'Imagery © Esri, Maxar, Earthstar Geographics and GIS contributors'
-                    : '© OpenStreetMap contributors',
+                local?.attribution ??
+                    (satellite
+                        ? 'Imagery © Esri, Maxar, Earthstar Geographics and GIS contributors'
+                        : '© OpenStreetMap contributors'),
                 style: const TextStyle(fontSize: 10, color: Colors.white),
               ),
             ),

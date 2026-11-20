@@ -74,6 +74,16 @@ class _Settings extends StatelessWidget {
               value: app.keepAwake,
               onChanged: (v) => update(() => app.keepAwake = v),
             ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('GPS auto-pause'),
+              subtitle: const Text(
+                'Pause below 2 km/h for 6 seconds. Resume at 4 km/h for 2 seconds.',
+              ),
+              value: app.autoPause,
+              onChanged: (value) =>
+                  perform(context, () => app.setAutoPause(value)),
+            ),
             const Text(
               'Hydration reminder',
               style: TextStyle(fontWeight: FontWeight.bold),
@@ -237,7 +247,9 @@ class _SaveRideState extends State<_SaveRide> {
             children: [
               for (final (label, value) in [
                 ('Distance', '${decimal(app.distance / 1000, 2)} km'),
-                ('Duration', clock(app.seconds)),
+                ('Ride time', clock(app.seconds)),
+                ('Moving time', clock(app.movingSeconds)),
+                ('Total time', clock(app.elapsedSeconds)),
                 ('Avg Speed', '${decimal(app.avgSpeed)} km/h'),
                 ('Max Speed', '${decimal(app.maxSpeed)} km/h'),
                 ('Avg HR', app.avgHr == 0 ? '--' : '${app.avgHr.round()} bpm'),
@@ -283,9 +295,22 @@ class _SaveRideState extends State<_SaveRide> {
           TextButton(
             onPressed: saving
                 ? null
-                : () {
-                    app.discard();
-                    Navigator.pop(context);
+                : () async {
+                    setState(() {
+                      saving = true;
+                      error = null;
+                    });
+                    try {
+                      await app.discard();
+                      if (context.mounted) Navigator.pop(context);
+                    } catch (e) {
+                      if (mounted) {
+                        setState(() {
+                          saving = false;
+                          error = errorText(e);
+                        });
+                      }
+                    }
                   },
             child: const Text('Discard'),
           ),

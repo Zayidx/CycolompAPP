@@ -29,6 +29,14 @@ flutter run --dart-define=STRAVA_CLIENT_ID=12345 --dart-define=STRAVA_TOKEN_BROK
 
 Callback OAuth menggunakan `id.cyclopro.oauth://<domain-broker>/callback`. Aplikasi memvalidasi state dan scope, menyimpan token di secure storage, serta me-refresh token sebelum kedaluwarsa. Status upload diperbarui setelah Strava mengembalikan activity ID. Retry melanjutkan pemeriksaan upload yang sudah memiliki ID.
 
+## Fitur gowes dan peta offline
+
+- **Pemulihan ride:** Draft, statistik dan titik GPS baru ditulis ke SQLite setiap sekitar lima detik. Setelah aplikasi tertutup saat ride berlangsung, buka **Cockpit → Resume** untuk lanjut atau **Save** untuk menyimpan titik terakhir. Sesi setelah pemulihan memulai segmen GPX baru. Total waktu mencakup pause saat aplikasi berjalan; waktu selama aplikasi tertutup tidak ditambahkan.
+- **Auto-pause:** Aktifkan **Settings → GPS auto-pause**. Ride dijeda setelah enam detik di bawah 2 km/jam dan dilanjutkan setelah dua detik pada 4 km/jam atau lebih. Pause manual tetap dilanjutkan lewat tombol **Resume**. **Moving** dihitung dari sampel GPS valid, **Ride** dari timer rekaman, dan **Total** mencakup jeda.
+- **Peta offline:** Impor GPX di **Routes**, lalu pilih **Download Map** untuk memasukkan URL HTTPS XYZ raster dan atribusi dari penyedia yang mengizinkan prefetch offline. Alternatifnya, pilih **Import MBTiles** untuk file raster yang mencakup rute. CYCLO PRO menyalin tile sekitar rute pada zoom 12–15. File MBTiles yang cakupannya parsial hanya menampilkan area yang tersedia. Setelah paket siap, aktifkan rutenya dan buka **Map → Offline**. GPS dan garis GPX tetap bisa dipakai dalam mode ini. Tile Street publik OSM dan Esri yang sudah ada dipakai untuk tampilan online. URL/atribusi untuk dialog dapat dipraisi dengan `OFFLINE_TILE_URL` dan `OFFLINE_TILE_ATTRIBUTION`.
+- **Profil tanjakan:** Pilih **Profile** pada rute untuk grafik elevasi GPX. Cockpit menampilkan posisi di grafik dan perkiraan kenaikan serta jarak ke puncak tanjakan berikutnya saat GPS mengikuti rute.
+- **History:** Menu **Manage ride** menyediakan rename dan hapus lokal dengan konfirmasi. Aktivitas yang sudah diunggah tetap tersedia di Strava.
+
 ## Struktur
 
 ```text

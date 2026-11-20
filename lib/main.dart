@@ -40,10 +40,15 @@ class CycloPro extends StatelessWidget {
         onSurface: Colors.white,
         outline: outline,
       ),
-      navigationBarTheme: const NavigationBarThemeData(
+      navigationBarTheme: NavigationBarThemeData(
         backgroundColor: panel,
         indicatorColor: outline,
         height: 64,
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            color: states.contains(WidgetState.selected) ? cyan : muted,
+          ),
+        ),
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: background,
@@ -129,7 +134,7 @@ class _HomeState extends State<_Home> {
                 else
                   Tag(
                     app.state == RideState.paused
-                        ? 'PAUSE'
+                        ? (app.autoPaused ? 'AUTO PAUSE' : 'PAUSE')
                         : app.gpsReady
                         ? 'READY'
                         : 'GPS',
@@ -183,6 +188,29 @@ class _HomeState extends State<_Home> {
             ? const Center(child: CircularProgressIndicator())
             : Column(
                 children: [
+                  if (app.recovered || app.recoveryError != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              app.recoveryError ??
+                                  'Ride recovered · Resume or Save in Cockpit',
+                              style: const TextStyle(color: amber),
+                            ),
+                          ),
+                          if (app.recovered && page != 0)
+                            TextButton(
+                              onPressed: () => setState(() => page = 0),
+                              child: const Text('COCKPIT'),
+                            ),
+                        ],
+                      ),
+                    ),
                   if (app.startupError != null)
                     Padding(
                       padding: const EdgeInsets.all(8),
@@ -209,10 +237,7 @@ class _HomeState extends State<_Home> {
             label: 'Cockpit',
           ),
           NavigationDestination(icon: Icon(LucideIcons.map), label: 'Map'),
-          NavigationDestination(
-            icon: Icon(LucideIcons.route),
-            label: 'Routes',
-          ),
+          NavigationDestination(icon: Icon(LucideIcons.route), label: 'Routes'),
           NavigationDestination(
             icon: Icon(LucideIcons.heartPulse),
             label: 'HR Sensor',

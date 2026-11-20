@@ -6,6 +6,9 @@ import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import '../models/ride.dart';
+import '../models/ride_motion.dart';
+import '../models/elevation_profile.dart';
+import '../services/offline_maps.dart';
 import '../services/alerts.dart';
 import '../services/gpx.dart';
 import '../services/sensors.dart';
@@ -17,7 +20,65 @@ enum RideState { idle, recording, paused, stopped }
 class Cyclo extends ChangeNotifier {
   final storage = Storage(), strava = Strava(), sensor = HrSensor();
   Alerts? _alerts;
-  final _watch = Stopwatch();
+  final offlineMaps = OfflineMaps();
+  final offline = <String, OfflineMap>{};
+  final mapProgress = <String, (int, int)>{};
+  final _profiles = <String, ElevationProfile>{};
+  ElevationProfile profile(RouteTrack route) =>
+      _profiles.putIfAbsent(route.id, () => ElevationProfile(route));
+  Future<void> importMap(RouteTrack route, String path) => _prepareMap(
+    route,
+    (progress) => offlineMaps.importMbtiles(route, path, progress),
+  );
+  Future<void> downloadMap(RouteTrack route, String url, String attribution) =>
+      _prepareMap(
+        route,
+        (progress) => offlineMaps.download(route, url, attribution, progress),
+      );
+  Future<void> _prepareMap(
+    RouteTrack route,
+    Future<OfflineMap> Function(void Function(int, int)) prepare,
+  ) async {
+    if (offline.containsKey(route.id) || mapProgress.containsKey(route.id)) {
+      return;
+    }
+    mapProgress[route.id] = (0, 0);
+    _changed();
+    try {
+      offline[route.id] = await prepare((done, total) {
+        mapProgress[route.id] = (done, total);
+        _changed();
+      });
+    } finally {
+      mapProgress.remove(route.id);
+      _changed();
+    }
+  }
+
+  Future<void> removeMap(RouteTrack route) async {
+    if (mapProgress.containsKey(route.id)) return;
+    mapProgress[route.id] = (0, 0);
+    _changed();
+    try {
+      await offlineMaps.remove(route.id);
+      offline.remove(route.id);
+    } finally {
+      mapProgress.remove(route.id);
+      _changed();
+    }
+  }
+
+  final _watch = Stopwatch(), _elapsed = Stopwatch();
+  final _motion = RideMotion();
+  final _editing = <String>{};
+  Future<void>? _checkpoint;
+  int _storedPoints = 0, _recordedBase = 0, _elapsedBase = 0, _ticks = 0;
+  bool autoPause = false, autoPaused = false, recovered = false;
+  String? recoveryError;
+  int get elapsedSeconds => _elapsedBase + _elapsed.elapsed.inSeconds;
+  int get movingSeconds => min(seconds, _motion.movingSeconds.floor());
+  double get routeProgress => _routeProgress;
+  bool editing(Ride ride) => _editing.contains(ride.track.id);
   final _points = <TrackPoint>[];
   final _uploads = <String>{};
   StreamSubscription<Position>? _gps;
@@ -52,7 +113,7 @@ class Cyclo extends ChangeNotifier {
       _hydrationAt = 900,
       _lastSecond = -1;
   bool get recording => state == RideState.recording;
-  int get seconds => _watch.elapsed.inSeconds;
+  int get seconds => _recordedBase + _watch.elapsed.inSeconds;
   int get drinkIn => max(0, _hydrationAt - seconds);
   int? get bpm =>
       _hrAt == null || DateTime.now().difference(_hrAt!).inSeconds > 8
@@ -103,6 +164,7 @@ class Cyclo extends ChangeNotifier {
   Future<void> init() async {
     try {
       final data = await storage.settings();
+      autoPause = data['autoPause'] ?? false;
       beep = data['beep'] ?? true;
       tts = data['tts'] ?? true;
       vibration = data['vibration'] ?? true;
@@ -113,8 +175,36 @@ class Cyclo extends ChangeNotifier {
       _hydrationAt = hydration * 60;
       routes = await storage.routes();
       rides = await storage.rides();
+      for (final item in routes) {
+        try {
+          final pack = await offlineMaps.load(item.id);
+          if (pack != null) offline[item.id] = pack;
+        } catch (error) {
+          debugPrint('Cannot read offline map for ${item.id}: $error');
+        }
+      }
       route = routes.where((r) => r.id == data['route']).firstOrNull;
       remaining = route?.distance;
+      final saved = await storage.draft();
+      if (saved != null) {
+        final (data, points) = saved;
+        _points.addAll(points);
+        _storedPoints = points.length;
+        _started = DateTime.parse(data['started'] as String);
+        _recordedBase = data['seconds'] as int;
+        _elapsedBase = data['elapsed'] as int;
+        _motion.movingSeconds = (data['moving'] as num).toDouble();
+        distance = (data['distance'] as num).toDouble();
+        maxSpeed = (data['maxSpeed'] as num).toDouble();
+        laps = data['laps'] as int;
+        _hrTotal = data['hrTotal'] as int;
+        _hrSamples = data['hrSamples'] as int;
+        maxHr = data['maxHr'] as int;
+        _segment = (points.lastOrNull?.segment ?? 0) + 1;
+        _hydrationAt = data['hydrationAt'] as int;
+        state = RideState.stopped;
+        recovered = true;
+      }
       await strava.init();
     } catch (e) {
       startupError = e.toString();
@@ -173,6 +263,7 @@ class Cyclo extends ChangeNotifier {
   }
 
   void _position(Position point) {
+    final lastFix = position;
     position = point;
     gpsError = null;
     if (!gpsReady) {
@@ -184,10 +275,42 @@ class Cyclo extends ChangeNotifier {
         previous = _previous;
     elevation = point.altitude.isFinite ? point.altitude : null;
     speed = point.speed.isFinite ? max(0.0, point.speed * 3.6) : 0;
+    if (speed == 0 &&
+        point.speedAccuracy <= 0 &&
+        lastFix != null &&
+        lastFix.accuracy <= 25) {
+      final dt =
+          point.timestamp.difference(lastFix.timestamp).inMilliseconds / 1000;
+      final step = meters(
+        LatLng(lastFix.latitude, lastFix.longitude),
+        location,
+      );
+      if (dt > 0 &&
+          dt <= 5 &&
+          step > max(3, point.accuracy * .6) &&
+          step / dt <= 35) {
+        speed = step / dt * 3.6;
+      }
+    }
     if (point.heading.isFinite && point.heading >= 0 && speed > 3) {
       heading = point.heading;
     }
     _navigate(location);
+    if (!busy &&
+        (recording || autoPaused) &&
+        !point.timestamp.isBefore(_resumed!)) {
+      final transition = _motion.update(
+        point.timestamp,
+        speed,
+        enabled: autoPause,
+        paused: autoPaused,
+      );
+      if (transition == true) {
+        pause(automatic: true);
+      } else if (transition == false) {
+        resume(automatic: true);
+      }
+    }
     if (recording && !point.timestamp.isBefore(_resumed!)) {
       final lastSample = _points.lastOrNull;
       if (lastSample != null && !point.timestamp.isAfter(lastSample.time!)) {
@@ -317,7 +440,90 @@ class Cyclo extends ChangeNotifier {
         unawaited(_alert('Time to drink water'));
       }
     }
+    if (!busy &&
+        _started != null &&
+        state != RideState.idle &&
+        state != RideState.stopped &&
+        ++_ticks % 5 == 0) {
+      _checkpointSoon();
+    }
     _changed();
+  }
+
+  void _checkpointSoon() {
+    if (_checkpoint != null) return;
+    unawaited(
+      _writeCheckpoint().then<void>(
+        (_) {
+          if (recoveryError != null) {
+            recoveryError = null;
+            _changed();
+          }
+        },
+        onError: (Object error) {
+          recoveryError = 'Ride backup failed: $error';
+          _changed();
+        },
+      ),
+    );
+  }
+
+  Future<void> _writeCheckpoint() async {
+    final pending = _checkpoint;
+    if (pending != null) {
+      try {
+        await pending;
+      } catch (_) {
+        /* Retry the uncommitted points. */
+      }
+    }
+    final offset = _storedPoints;
+    final points = _points.sublist(offset);
+    final write = storage
+        .checkpoint(
+          {
+            'started': started.toIso8601String(),
+            'seconds': seconds,
+            'elapsed': elapsedSeconds,
+            'moving': _motion.movingSeconds,
+            'distance': distance,
+            'maxSpeed': maxSpeed,
+            'laps': laps,
+            'hrTotal': _hrTotal,
+            'hrSamples': _hrSamples,
+            'maxHr': maxHr,
+            'hydrationAt': _hydrationAt,
+          },
+          offset,
+          points,
+        )
+        .then((_) => _storedPoints = offset + points.length);
+    final task = write.then<void>((_) {});
+    _checkpoint = task;
+    try {
+      await task;
+    } finally {
+      if (identical(_checkpoint, task)) _checkpoint = null;
+    }
+  }
+
+  Future<void> resumeRecovered() async {
+    if (!recovered || busy) return;
+    busy = true;
+    _changed();
+    try {
+      await Gps.permission(prompt: true);
+      await _listen(true);
+      recovered = false;
+      _resumed = DateTime.now();
+      state = RideState.recording;
+      _watch.start();
+      _elapsed.start();
+      await _wake();
+    } finally {
+      busy = false;
+      _changed();
+    }
   }
 
   void _receiveHr(int value) {
@@ -347,6 +553,9 @@ class Cyclo extends ChangeNotifier {
     try {
       await Gps.permission(prompt: true);
       _points.clear();
+      _storedPoints = _recordedBase = _elapsedBase = _ticks = 0;
+      _motion.resetFix();
+      _motion.movingSeconds = 0;
       _previous = null;
       _segment = 0;
       _lastSecond = -1;
@@ -360,6 +569,10 @@ class Cyclo extends ChangeNotifier {
       _hydrationAt = hydration * 60;
       _spoken = null;
       _started = _resumed = DateTime.now();
+      await _writeCheckpoint();
+      _elapsed
+        ..reset()
+        ..start();
       _watch
         ..reset()
         ..start();
@@ -373,12 +586,15 @@ class Cyclo extends ChangeNotifier {
     }
   }
 
-  void pause() {
+  void pause({bool automatic = false}) {
     if (!recording) {
       return;
     }
     state = RideState.paused;
+    autoPaused = automatic;
+    _motion.resetFix();
     _watch.stop();
+    _checkpointSoon();
     _previous = null;
     _segment++;
     gradient = 0;
@@ -386,11 +602,13 @@ class Cyclo extends ChangeNotifier {
     _changed();
   }
 
-  void resume() {
+  void resume({bool automatic = false}) {
     if (state != RideState.paused) {
       return;
     }
-    _resumed = DateTime.now();
+    autoPaused = false;
+    _motion.resetFix();
+    _resumed = automatic ? position!.timestamp : DateTime.now();
     state = RideState.recording;
     _watch.start();
     press();
@@ -400,21 +618,33 @@ class Cyclo extends ChangeNotifier {
   void lap() {
     if (recording) {
       laps++;
+      _checkpointSoon();
       press();
       _changed();
     }
   }
 
   Future<void> stop() async {
-    if (state != RideState.paused && !recording) {
+    if (busy || (state != RideState.paused && !recording)) {
       return;
     }
+    busy = true;
     state = RideState.stopped;
+    autoPaused = false;
     _watch.stop();
+    _elapsed.stop();
     press();
     _changed();
-    await _wake();
-    await ensureGps(prompt: false);
+    try {
+      await _wake();
+      await ensureGps(prompt: false);
+      await _writeCheckpoint();
+    } catch (error) {
+      recoveryError = 'Ride backup failed: $error';
+    } finally {
+      busy = false;
+      _changed();
+    }
   }
 
   DateTime get started => _started ?? DateTime.now();
@@ -437,18 +667,46 @@ class Cyclo extends ChangeNotifier {
       avgHr,
       maxHr,
       calories,
+      elapsedSeconds: elapsedSeconds,
+      movingSeconds: movingSeconds,
     );
-    await storage.saveRide(ride);
+    await _waitForCheckpoint();
+    await storage.clearDraft(ride: ride);
     rides = [ride, ...rides];
-    discard();
+    _resetRide();
     if (autoUpload) {
       unawaited(upload(ride));
     }
   }
 
-  void discard() {
+  Future<void> _waitForCheckpoint() async {
+    try {
+      await _checkpoint;
+    } catch (_) {
+      /* The final action owns persistence. */
+    }
+  }
+
+  Future<void> discard() async {
+    await _waitForCheckpoint();
+    await storage.clearDraft();
+    _resetRide();
+  }
+
+  void _resetRide() {
     state = RideState.idle;
-    _watch.reset();
+    recovered = autoPaused = false;
+    recoveryError = null;
+    _started = null;
+    _storedPoints = _recordedBase = _elapsedBase = 0;
+    _motion.movingSeconds = 0;
+    _motion.resetFix();
+    _watch
+      ..stop()
+      ..reset();
+    _elapsed
+      ..stop()
+      ..reset();
     _points.clear();
     _previous = null;
     distance = 0;
@@ -489,6 +747,7 @@ class Cyclo extends ChangeNotifier {
   Future<void> settings() async {
     _changed();
     await storage.saveSettings({
+      'autoPause': autoPause,
       'beep': beep,
       'tts': tts,
       'vibration': vibration,
@@ -564,6 +823,32 @@ class Cyclo extends ChangeNotifier {
     }
   }
 
+  Future<void> setAutoPause(bool value) async {
+    autoPause = value;
+    _motion.resetFix();
+    if (!value && autoPaused) resume();
+    await settings();
+  }
+
+  Future<void> manageRide(Ride ride, {String? title}) async {
+    final id = ride.track.id;
+    if (_uploads.contains(id) || !_editing.add(id)) return;
+    _changed();
+    try {
+      final current = rides.where((item) => item.track.id == id).firstOrNull;
+      if (current == null) return;
+      if (title == null) {
+        await storage.deleteRide(id);
+        rides = rides.where((item) => item.track.id != id).toList();
+      } else {
+        await _updateRide(current.rename(title));
+      }
+    } finally {
+      _editing.remove(id);
+      _changed();
+    }
+  }
+
   Future<void> _updateRide(Ride ride) async {
     await storage.saveRide(ride);
     rides = [
@@ -575,6 +860,7 @@ class Cyclo extends ChangeNotifier {
 
   Future<void> upload(Ride original) async {
     final id = original.track.id;
+    if (_editing.contains(id) || !rides.any((r) => r.track.id == id)) return;
     var ride = rides.firstWhere((r) => r.track.id == id);
     if (ride.activityId.isNotEmpty || !_uploads.add(id)) {
       return;

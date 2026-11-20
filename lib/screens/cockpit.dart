@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/ride.dart';
 import '../providers/cyclo.dart';
 import '../widgets/outdoor.dart';
+import '../widgets/climb.dart';
 import 'dialogs.dart';
 
 class Cockpit extends StatelessWidget {
@@ -65,6 +66,13 @@ class Cockpit extends StatelessWidget {
                         ),
                     ],
                   ),
+                ),
+                const SizedBox(height: 10),
+                ClimbCard(
+                  app.profile(app.route!),
+                  position: app.gpsReady && !app.offRoute
+                      ? app.routeProgress
+                      : null,
                 ),
                 const SizedBox(height: 10),
               ],
@@ -153,6 +161,10 @@ class Cockpit extends StatelessWidget {
                       '',
                       LucideIcons.timer,
                       accent: green,
+                      detail: Text(
+                        'Moving ${clock(app.movingSeconds)} / Total ${clock(app.elapsedSeconds)}',
+                        style: const TextStyle(fontSize: 10, color: muted),
+                      ),
                     ),
                   ),
                 ],
@@ -202,7 +214,11 @@ class Cockpit extends StatelessWidget {
                     foregroundColor: background,
                     minimumSize: const Size(0, 54),
                   ),
-                  onPressed: app.busy || app.state == RideState.stopped
+                  onPressed: app.busy
+                      ? null
+                      : app.recovered
+                      ? () => perform(context, app.resumeRecovered)
+                      : app.state == RideState.stopped
                       ? null
                       : idle
                       ? () => perform(context, app.start)
@@ -212,7 +228,7 @@ class Cockpit extends StatelessWidget {
                   child: Text(
                     idle
                         ? 'START'
-                        : paused
+                        : paused || app.recovered
                         ? 'RESUME'
                         : 'PAUSE',
                     style: const TextStyle(

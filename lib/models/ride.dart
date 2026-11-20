@@ -137,6 +137,7 @@ class RouteTrack {
 class Ride {
   final RouteTrack track;
   final DateTime started;
+  final int elapsedSeconds, movingSeconds;
   final int seconds, laps, maxHr;
   final double distance, maxSpeed, avgHr, calories;
   final String uploadId, activityId, uploadError;
@@ -150,10 +151,29 @@ class Ride {
     this.avgHr,
     this.maxHr,
     this.calories, {
+    int? elapsedSeconds,
+    int? movingSeconds,
     this.uploadId = '',
     this.activityId = '',
     this.uploadError = '',
-  });
+  }) : elapsedSeconds = elapsedSeconds ?? seconds,
+       movingSeconds = movingSeconds ?? seconds;
+  Ride rename(String title) => Ride(
+    RouteTrack(track.id, title, track.points),
+    started,
+    seconds,
+    laps,
+    distance,
+    maxSpeed,
+    avgHr,
+    maxHr,
+    calories,
+    elapsedSeconds: elapsedSeconds,
+    movingSeconds: movingSeconds,
+    uploadId: uploadId,
+    activityId: activityId,
+    uploadError: uploadError,
+  );
   double get avgSpeed => seconds == 0 ? 0 : distance * 3.6 / seconds;
   Ride upload({
     String? uploadId,
@@ -169,6 +189,8 @@ class Ride {
     avgHr,
     maxHr,
     calories,
+    elapsedSeconds: elapsedSeconds,
+    movingSeconds: movingSeconds,
     uploadId: uploadId ?? this.uploadId,
     activityId: activityId ?? this.activityId,
     uploadError: uploadError,
@@ -177,6 +199,8 @@ class Ride {
     'track': track.toJson(),
     'started': started.toIso8601String(),
     'seconds': seconds,
+    'elapsedSeconds': elapsedSeconds,
+    'movingSeconds': movingSeconds,
     'laps': laps,
     'distance': distance,
     'maxSpeed': maxSpeed,
@@ -197,6 +221,8 @@ class Ride {
     (j['avgHr'] as num).toDouble(),
     j['maxHr'],
     (j['calories'] as num).toDouble(),
+    elapsedSeconds: j['elapsedSeconds'],
+    movingSeconds: j['movingSeconds'],
     uploadId: j['uploadId'] ?? '',
     activityId: j['activityId'] ?? '',
     uploadError: j['uploadError'] ?? '',

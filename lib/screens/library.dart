@@ -10,6 +10,8 @@ import '../models/ride.dart';
 import '../providers/cyclo.dart';
 import '../services/gpx.dart';
 import '../widgets/outdoor.dart';
+import '../widgets/climb.dart';
+import 'offline_dialog.dart';
 
 class Routes extends StatefulWidget {
   const Routes({super.key});
@@ -74,36 +76,127 @@ class _RoutesState extends State<Routes> {
           Padding(
             padding: const EdgeInsets.only(top: 10),
             child: Panel(
-              child: Row(
+              child: Column(
                 children: [
-                  const Icon(LucideIcons.route, color: cyan),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          route.title,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
+                  Row(
+                    children: [
+                      const Icon(LucideIcons.route, color: cyan),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              route.title,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              '${decimal(route.distance / 1000, 2)} km  ·  +${route.ascent.round()} m',
+                              style: digits(13, muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (app.route?.id == route.id)
+                        const Tag('ACTIVE', green)
+                      else
+                        TextButton(
+                          onPressed: () =>
+                              perform(context, () => app.activate(route)),
+                          child: const Text('NAVIGATE'),
+                        ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => showDialog<void>(
+                          context: context,
+                          builder: (dialogContext) => AlertDialog(
+                            title: Text(route.title),
+                            content: SizedBox(
+                              width: 420,
+                              child: ClimbCard(app.profile(route)),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialogContext),
+                                child: const Text('CLOSE'),
+                              ),
+                            ],
                           ),
                         ),
-                        Text(
-                          '${decimal(route.distance / 1000, 2)} km  ·  +${route.ascent.round()} m',
-                          style: digits(13, muted),
+                        icon: const Icon(LucideIcons.mountain),
+                        label: const Text('PROFILE'),
+                      ),
+                      if (app.mapProgress[route.id] case final progress?)
+                        Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            progress.$2 == 0
+                                ? 'Preparing…'
+                                : 'Map ${progress.$1}/${progress.$2}',
+                          ),
                         ),
-                      ],
-                    ),
+                      if (!app.mapProgress.containsKey(route.id))
+                        TextButton.icon(
+                          onPressed: () => perform(context, () async {
+                            if (app.offline.containsKey(route.id)) {
+                              if (await confirmDelete(
+                                context,
+                                'Remove offline map?',
+                                'The GPX route stays in Routes.',
+                              )) {
+                                await app.removeMap(route);
+                              }
+                            } else {
+                              final source = await offlineSourceDialog(context);
+                              if (source != null) {
+                                await app.downloadMap(
+                                  route,
+                                  source.$1,
+                                  source.$2,
+                                );
+                              }
+                            }
+                          }),
+                          icon: Icon(
+                            app.offline.containsKey(route.id)
+                                ? LucideIcons.trash2
+                                : LucideIcons.download,
+                          ),
+                          label: Text(
+                            app.offline.containsKey(route.id)
+                                ? 'REMOVE OFFLINE MAP'
+                                : 'DOWNLOAD MAP',
+                          ),
+                        ),
+                    ],
                   ),
-                  if (app.route?.id == route.id)
-                    const Tag('ACTIVE', green)
-                  else
-                    TextButton(
-                      onPressed: () =>
-                          perform(context, () => app.activate(route)),
-                      child: const Text('NAVIGATE'),
+                  if (!app.offline.containsKey(route.id) &&
+                      !app.mapProgress.containsKey(route.id))
+                    TextButton.icon(
+                      onPressed: () => perform(context, () async {
+                        final result = await FilePicker.platform.pickFiles(
+                          type: FileType.custom,
+                          allowedExtensions: ['mbtiles'],
+                        );
+                        if (result == null) return;
+                        final path = result.files.single.path;
+                        if (path == null) {
+                          throw StateError('Cannot open the MBTiles file.');
+                        }
+                        await app.importMap(route, path);
+                      }),
+                      icon: const Icon(LucideIcons.folderOpen),
+                      label: const Text('IMPORT MBTILES'),
                     ),
+                  if (app.offline.containsKey(route.id))
+                    const Tag('OFFLINE MAP READY', green),
                 ],
               ),
             ),
@@ -111,6 +204,82 @@ class _RoutesState extends State<Routes> {
       ],
     );
   }
+}
+
+Future<bool> confirmDelete(
+  BuildContext context,
+  String title,
+  String message,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('CANCEL'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('DELETE'),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+Future<void> _manage(
+  BuildContext context,
+  Cyclo app,
+  Ride ride,
+  String action,
+) async {
+  if (action == 'delete') {
+    if (await confirmDelete(
+      context,
+      'Delete local ride?',
+      '“${ride.track.title}” and its recorded GPS points will be removed from this device.',
+    )) {
+      await app.manageRide(ride);
+    }
+    return;
+  }
+  final form = GlobalKey<FormState>();
+  var title = ride.track.title;
+  final edited = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Rename ride'),
+      content: Form(
+        key: form,
+        child: TextFormField(
+          initialValue: title,
+          autofocus: true,
+          maxLength: 100,
+          onChanged: (v) => title = v,
+          validator: (value) =>
+              (value ?? '').trim().isEmpty ? 'Enter a ride title' : null,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('CANCEL'),
+        ),
+        FilledButton(
+          onPressed: () {
+            if (form.currentState!.validate()) {
+              Navigator.pop(context, title.trim());
+            }
+          },
+          child: const Text('SAVE'),
+        ),
+      ],
+    ),
+  );
+  if (edited != null) await app.manageRide(ride, title: edited);
 }
 
 class History extends StatelessWidget {
@@ -155,6 +324,10 @@ class History extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 7),
+                  Text(
+                    'Moving ${clock(ride.movingSeconds)} · Total ${clock(ride.elapsedSeconds)}',
+                    style: const TextStyle(color: muted),
+                  ),
                   Wrap(
                     spacing: 14,
                     runSpacing: 5,
@@ -163,7 +336,7 @@ class History extends StatelessWidget {
                         '${decimal(ride.distance / 1000, 2)} km',
                         style: digits(15),
                       ),
-                      Text(clock(ride.seconds), style: digits(15)),
+                      Text('Ride ${clock(ride.seconds)}', style: digits(15)),
                       Text(
                         '${decimal(ride.avgSpeed)} km/h avg',
                         style: digits(14, muted),
@@ -218,10 +391,29 @@ class History extends StatelessWidget {
                           label: const Text('GPX'),
                         ),
                       ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Manage ride',
+                        enabled: !app.uploading(ride) && !app.editing(ride),
+                        onSelected: (action) => perform(
+                          context,
+                          () => _manage(context, app, ride, action),
+                        ),
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'rename',
+                            child: Text('Rename ride'),
+                          ),
+                          PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Delete local ride'),
+                          ),
+                        ],
+                      ),
                       if (ride.activityId.isEmpty)
                         TextButton.icon(
                           onPressed:
                               app.uploading(ride) ||
+                                  app.editing(ride) ||
                                   ride.track.points.length < 2
                               ? null
                               : () => perform(context, () => app.upload(ride)),
